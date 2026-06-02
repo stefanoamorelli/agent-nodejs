@@ -1,6 +1,8 @@
+import type CredentialEncryption from '../crypto/credential-encryption';
 import type { Logger } from '../ports/logger-port';
 import type { WorkflowPort } from '../ports/workflow-port';
 import type Runner from '../runner';
+import type McpOAuthCredentialsStore from '../stores/mcp-oauth-credentials-store';
 import type { StepUser } from '../types/execution-context';
 import type { Server } from 'http';
 
@@ -13,6 +15,7 @@ import koaJwt from 'koa-jwt';
 import serializeStepForWire from './step-serializer';
 import ConsoleLogger from '../adapters/console-logger';
 import {
+  ExecutorEncryptionKeyMissingError,
   RunAlreadyInFlightError,
   RunNotFoundError,
   UserMismatchError,
@@ -26,17 +29,32 @@ export interface ExecutorHttpServerOptions {
   authSecret: string;
   workflowPort: WorkflowPort;
   logger?: Logger;
+  mcpOAuthCredentialsStore?: McpOAuthCredentialsStore;
+  credentialEncryption?: CredentialEncryption;
+}
+
+interface DepositCredentialsBody {
+  mcpServerId?: string;
+  refreshToken?: string;
+  clientId?: string;
+  clientSecret?: string;
+  clientSecretExpiresAt?: string;
+  tokenEndpoint?: string;
+  tokenEndpointAuthMethod?: string;
+  scopes?: string;
 }
 
 export default class ExecutorHttpServer {
   private readonly app: Koa;
   private readonly options: ExecutorHttpServerOptions;
   private readonly logger: Logger;
+  private readonly mcpOAuthCredentialsStore?: McpOAuthCredentialsStore;
   private server: Server | null = null;
 
   constructor(options: ExecutorHttpServerOptions) {
     this.options = options;
     this.logger = options.logger ?? new ConsoleLogger();
+    this.mcpOAuthCredentialsStore = options.mcpOAuthCredentialsStore;
     this.app = new Koa();
 
     // Error middleware — catches all errors (including JWT 401) and returns structured JSON
@@ -96,11 +114,29 @@ export default class ExecutorHttpServer {
     );
     router.post('/runs/:runId/trigger', this.handleTrigger.bind(this));
 
+    // Registered only when both dependencies are wired (a real executor with a database) — keeps
+    // the OAuth deposit surface absent (and dormant) on in-memory / OAuth-less deployments.
+    const credentialsStore = this.options.mcpOAuthCredentialsStore;
+    const { credentialEncryption } = this.options;
+
+    if (credentialsStore && credentialEncryption) {
+      router.post('/mcp-oauth-credentials', ctx =>
+        this.handleDepositCredentials(ctx, credentialsStore, credentialEncryption),
+      );
+      router.delete('/mcp-oauth-credentials/:mcpServerId', ctx =>
+        this.handleDeleteCredentials(ctx, credentialsStore),
+      );
+    }
+
     this.app.use(router.routes());
     this.app.use(router.allowedMethods());
   }
 
   async start(): Promise<void> {
+    if (this.mcpOAuthCredentialsStore) {
+      await this.mcpOAuthCredentialsStore.init(this.logger);
+    }
+
     return new Promise((resolve, reject) => {
       this.server = http.createServer(this.app.callback());
       this.server.once('error', reject);
@@ -167,10 +203,9 @@ export default class ExecutorHttpServer {
 
   private async handleTrigger(ctx: Koa.Context): Promise<void> {
     const { runId } = ctx.params;
-    const rawId = (ctx.state.user as { id?: unknown })?.id;
-    const bearerUserId = typeof rawId === 'number' ? rawId : Number(rawId);
+    const bearerUserId = this.getBearerUserId(ctx);
 
-    if (!Number.isFinite(bearerUserId)) {
+    if (bearerUserId === null) {
       ctx.status = 400;
       ctx.body = { error: 'Missing or invalid user id in token' };
 
@@ -225,5 +260,85 @@ export default class ExecutorHttpServer {
 
     ctx.status = 200;
     ctx.body = { triggered: true };
+  }
+
+  private getBearerUserId(ctx: Koa.Context): number | null {
+    const rawId = (ctx.state.user as { id?: unknown })?.id;
+    const userId = typeof rawId === 'number' ? rawId : Number(rawId);
+
+    return Number.isFinite(userId) ? userId : null;
+  }
+
+  private async handleDepositCredentials(
+    ctx: Koa.Context,
+    store: McpOAuthCredentialsStore,
+    encryption: CredentialEncryption,
+  ): Promise<void> {
+    const userId = this.getBearerUserId(ctx);
+
+    if (userId === null) {
+      ctx.status = 400;
+      ctx.body = { error: 'Missing or invalid user id in token' };
+
+      return;
+    }
+
+    const body = (ctx.request.body ?? {}) as DepositCredentialsBody;
+
+    if (!body.mcpServerId || !body.refreshToken) {
+      ctx.status = 400;
+      ctx.body = { error: 'mcpServerId and refreshToken are required' };
+
+      return;
+    }
+
+    try {
+      const refreshToken = encryption.encrypt(body.refreshToken);
+      const clientSecret = body.clientSecret ? encryption.encrypt(body.clientSecret) : null;
+
+      await store.upsert({
+        userId,
+        mcpServerId: body.mcpServerId,
+        refreshTokenEnc: refreshToken.ciphertext,
+        clientId: body.clientId ?? null,
+        clientSecretEnc: clientSecret?.ciphertext ?? null,
+        clientSecretExpiresAt: body.clientSecretExpiresAt
+          ? new Date(body.clientSecretExpiresAt)
+          : null,
+        tokenEndpoint: body.tokenEndpoint ?? null,
+        tokenEndpointAuthMethod: body.tokenEndpointAuthMethod ?? null,
+        scopes: body.scopes ?? null,
+        encKeyVersion: refreshToken.encKeyVersion,
+      });
+    } catch (err) {
+      if (err instanceof ExecutorEncryptionKeyMissingError) {
+        ctx.status = 503;
+        ctx.body = { code: err.code };
+
+        return;
+      }
+
+      throw err;
+    }
+
+    ctx.status = 200;
+    ctx.body = { stored: true };
+  }
+
+  private async handleDeleteCredentials(
+    ctx: Koa.Context,
+    store: McpOAuthCredentialsStore,
+  ): Promise<void> {
+    const userId = this.getBearerUserId(ctx);
+
+    if (userId === null) {
+      ctx.status = 400;
+      ctx.body = { error: 'Missing or invalid user id in token' };
+
+      return;
+    }
+
+    await store.delete(userId, ctx.params.mcpServerId);
+    ctx.status = 204;
   }
 }
