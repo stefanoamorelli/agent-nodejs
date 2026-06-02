@@ -82,6 +82,8 @@ export default class CredentialEncryption {
 
     if (!secret) throw new ExecutorEncryptionKeyMissingError();
 
+    // Empty salt is intentional: the fixed HKDF_INFO label provides domain separation and the
+    // input is a single high-entropy secret, so a salt would add no security here.
     // hkdfSync returns an ArrayBuffer; wrap it as a concrete Uint8Array<ArrayBuffer> so it
     // satisfies the crypto CipherKey type (Buffer's generic ArrayBufferLike backing does not).
     return new Uint8Array(hkdfSync(HKDF_DIGEST, secret, new Uint8Array(0), HKDF_INFO, KEY_BYTES));
