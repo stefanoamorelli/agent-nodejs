@@ -160,7 +160,7 @@ export default class McpStepExecutor extends BaseStepExecutor<McpStepDefinition>
     try {
       formattedResponse = await this.formatToolResult(target, toolResult);
     } catch (cause) {
-      this.context.logger.error('Failed to format MCP tool result, using generic fallback', {
+      this.context.logger('Error', 'Failed to format MCP tool result, using generic fallback', {
         runId: this.context.runId,
         stepIndex: this.context.stepIndex,
         toolName: target.name,
@@ -175,7 +175,8 @@ export default class McpStepExecutor extends BaseStepExecutor<McpStepDefinition>
           executionResult: { ...baseExecutionResult, formattedResponse },
         });
       } catch (cause) {
-        this.context.logger.error(
+        this.context.logger(
+          'Error',
           'MCP tool result formatted but enriched state could not be persisted',
           {
             runId: this.context.runId,
