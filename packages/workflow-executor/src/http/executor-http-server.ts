@@ -11,7 +11,7 @@ import Koa from 'koa';
 import koaJwt from 'koa-jwt';
 
 import serializeStepForWire from './step-serializer';
-import ConsoleLogger from '../adapters/console-logger';
+import createConsoleLogger from '../adapters/console-logger';
 import {
   RunAlreadyInFlightError,
   RunNotFoundError,
@@ -36,7 +36,7 @@ export default class ExecutorHttpServer {
 
   constructor(options: ExecutorHttpServerOptions) {
     this.options = options;
-    this.logger = options.logger ?? new ConsoleLogger();
+    this.logger = options.logger ?? createConsoleLogger();
     this.app = new Koa();
 
     // Error middleware — catches all errors (including JWT 401) and returns structured JSON
@@ -53,7 +53,7 @@ export default class ExecutorHttpServer {
           return;
         }
 
-        this.logger.error('Unhandled HTTP error', {
+        this.logger('Error', 'Unhandled HTTP error', {
           method: ctx.method,
           path: ctx.path,
           error: extractErrorMessage(err),
@@ -144,7 +144,7 @@ export default class ExecutorHttpServer {
         return;
       }
     } catch (err) {
-      this.logger.error('Failed to check run access', {
+      this.logger('Error', 'Failed to check run access', {
         runId: ctx.params.runId,
         method: ctx.method,
         path: ctx.path,
@@ -200,7 +200,7 @@ export default class ExecutorHttpServer {
       }
 
       if (err instanceof UserMismatchError) {
-        this.logger.error('User mismatch on trigger', { runId, bearerUserId });
+        this.logger('Error', 'User mismatch on trigger', { runId, bearerUserId });
         ctx.status = 403;
         ctx.body = { error: 'Forbidden' };
 
@@ -208,7 +208,7 @@ export default class ExecutorHttpServer {
       }
 
       if (err instanceof WorkflowExecutorError) {
-        this.logger.error('Malformed run on trigger', {
+        this.logger('Error', 'Malformed run on trigger', {
           runId,
           bearerUserId,
           error: extractErrorMessage(err),
