@@ -12,6 +12,7 @@ import http from 'http';
 import Koa from 'koa';
 import koaJwt from 'koa-jwt';
 
+import { depositCredentialsBodySchema } from './mcp-oauth-credentials-validators';
 import serializeStepForWire from './step-serializer';
 import ConsoleLogger from '../adapters/console-logger';
 import {
@@ -31,17 +32,6 @@ export interface ExecutorHttpServerOptions {
   logger?: Logger;
   mcpOAuthCredentialsStore?: McpOAuthCredentialsStore;
   credentialEncryption?: CredentialEncryption;
-}
-
-interface DepositCredentialsBody {
-  mcpServerId?: string;
-  refreshToken?: string;
-  clientId?: string;
-  clientSecret?: string;
-  clientSecretExpiresAt?: string;
-  tokenEndpoint?: string;
-  tokenEndpointAuthMethod?: string;
-  scopes?: string;
 }
 
 export default class ExecutorHttpServer {
@@ -283,14 +273,19 @@ export default class ExecutorHttpServer {
       return;
     }
 
-    const body = (ctx.request.body ?? {}) as DepositCredentialsBody;
+    const parsed = depositCredentialsBodySchema.safeParse(ctx.request.body ?? {});
 
-    if (!body.mcpServerId || !body.refreshToken) {
+    if (!parsed.success) {
+      const details = parsed.error.issues
+        .map(issue => `${issue.path.join('.') || 'body'}: ${issue.message}`)
+        .join('; ');
       ctx.status = 400;
-      ctx.body = { error: 'mcpServerId and refreshToken are required' };
+      ctx.body = { error: `Invalid request body — ${details}` };
 
       return;
     }
+
+    const body = parsed.data;
 
     try {
       const refreshToken = encryption.encrypt(body.refreshToken);

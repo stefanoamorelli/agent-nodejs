@@ -145,18 +145,18 @@ describe('POST /mcp-oauth-credentials', () => {
       );
     });
 
-    it('ignores any user id supplied in the body (token wins)', async () => {
+    it('rejects a body that tries to supply a user id (the token is the only source)', async () => {
       const store = createMockStore();
       const server = createServer({ mcpOAuthCredentialsStore: store });
       const token = signToken({ id: 7 });
 
-      await request(server.callback)
+      const response = await request(server.callback)
         .post('/mcp-oauth-credentials')
         .set('Authorization', `Bearer ${token}`)
         .send({ ...validBody, userId: 999, user_id: 999 });
 
-      expect(store.upsert).toHaveBeenCalledWith(expect.objectContaining({ userId: 7 }));
-      expect(store.upsert).not.toHaveBeenCalledWith(expect.objectContaining({ userId: 999 }));
+      expect(response.status).toBe(400);
+      expect(store.upsert).not.toHaveBeenCalled();
     });
 
     it('returns 400 when the token carries no numeric id', async () => {
@@ -304,6 +304,34 @@ describe('POST /mcp-oauth-credentials', () => {
       expect(response.status).toBe(400);
       expect(store.upsert).not.toHaveBeenCalled();
     });
+
+    it('returns 400 when a field has the wrong type', async () => {
+      const store = createMockStore();
+      const server = createServer({ mcpOAuthCredentialsStore: store });
+      const token = signToken({ id: 1 });
+
+      const response = await request(server.callback)
+        .post('/mcp-oauth-credentials')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...validBody, refreshToken: 12345 });
+
+      expect(response.status).toBe(400);
+      expect(store.upsert).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when clientSecretExpiresAt is not a parseable date', async () => {
+      const store = createMockStore();
+      const server = createServer({ mcpOAuthCredentialsStore: store });
+      const token = signToken({ id: 1 });
+
+      const response = await request(server.callback)
+        .post('/mcp-oauth-credentials')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...validBody, clientSecretExpiresAt: 'not-a-date' });
+
+      expect(response.status).toBe(400);
+      expect(store.upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('store failure', () => {
@@ -356,5 +384,18 @@ describe('DELETE /mcp-oauth-credentials/:mcpServerId', () => {
       .set('Authorization', `Bearer ${token}`);
 
     expect(store.delete).not.toHaveBeenCalledWith(999, expect.anything());
+  });
+
+  it('returns 400 when the token carries no numeric id', async () => {
+    const store = createMockStore();
+    const server = createServer({ mcpOAuthCredentialsStore: store });
+    const token = signToken({ email: 'no-id@example.com' });
+
+    const response = await request(server.callback)
+      .delete('/mcp-oauth-credentials/mcp-server-1')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(400);
+    expect(store.delete).not.toHaveBeenCalled();
   });
 });
