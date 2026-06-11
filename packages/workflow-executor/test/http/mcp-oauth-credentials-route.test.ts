@@ -332,7 +332,7 @@ describe('DELETE /mcp-oauth-credentials/:mcpServerId', () => {
     expect(response.status).toBe(401);
   });
 
-  it('deletes the credential for (token user, mcpServerId)', async () => {
+  it('deletes the credential for (token user, mcpServerId) and returns 204 with no body', async () => {
     const store = createMockStore();
     const server = createServer({ mcpOAuthCredentialsStore: store });
     const token = signToken({ id: 7 });
@@ -341,8 +341,8 @@ describe('DELETE /mcp-oauth-credentials/:mcpServerId', () => {
       .delete('/mcp-oauth-credentials/mcp-server-1')
       .set('Authorization', `Bearer ${token}`);
 
-    expect(response.status).toBeGreaterThanOrEqual(200);
-    expect(response.status).toBeLessThan(300);
+    expect(response.status).toBe(204);
+    expect(response.body).toEqual({});
     expect(store.delete).toHaveBeenCalledWith(7, 'mcp-server-1');
   });
 
@@ -357,8 +357,4 @@ describe('DELETE /mcp-oauth-credentials/:mcpServerId', () => {
 
     expect(store.delete).not.toHaveBeenCalledWith(999, expect.anything());
   });
-
-  // The exact success response body (204 no-content vs 200 { deleted: true }) is unspecified in the
-  // ticket — left for the implementer once the response convention is settled.
-  it.todo('returns a no-content style success body on delete');
 });
