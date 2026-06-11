@@ -34,10 +34,9 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-// At-rest encryption for OAuth credentials. The key is derived in-process via HKDF from
-// FOREST_EXECUTOR_ENCRYPTION_KEY and is read lazily — an executor with no OAuth in use boots and
-// runs without the key ever being required. Fails closed: a missing key throws rather than
-// persisting or returning an unprotected value.
+// At-rest encryption for OAuth credentials. The HKDF key (from FOREST_EXECUTOR_ENCRYPTION_KEY) is
+// read lazily — an OAuth-less executor boots without it — and fails closed: a missing key throws
+// rather than persisting or returning an unprotected value.
 export default class CredentialEncryption {
   private readonly encKeyVersion: number;
 
@@ -82,10 +81,9 @@ export default class CredentialEncryption {
 
     if (!secret) throw new ExecutorEncryptionKeyMissingError();
 
-    // Empty salt is intentional: the fixed HKDF_INFO label provides domain separation and the
-    // input is a single high-entropy secret, so a salt would add no security here.
-    // hkdfSync returns an ArrayBuffer; wrap it as a concrete Uint8Array<ArrayBuffer> so it
-    // satisfies the crypto CipherKey type (Buffer's generic ArrayBufferLike backing does not).
+    // Empty salt is intentional: the fixed HKDF_INFO label gives domain separation and the
+    // single high-entropy secret needs no salt. Wrap hkdfSync's ArrayBuffer as a concrete
+    // Uint8Array<ArrayBuffer> to satisfy CipherKey (Buffer's ArrayBufferLike backing does not).
     return new Uint8Array(hkdfSync(HKDF_DIGEST, secret, new Uint8Array(0), HKDF_INFO, KEY_BYTES));
   }
 }

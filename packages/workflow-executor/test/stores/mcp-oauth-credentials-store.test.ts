@@ -35,7 +35,7 @@ interface CredentialInput {
   clientId?: string | null;
   clientSecretEnc?: Buffer | null;
   clientSecretExpiresAt?: Date | null;
-  tokenEndpoint?: string | null;
+  tokenEndpoint: string;
   tokenEndpointAuthMethod?: string | null;
   scopes?: string | null;
   encKeyVersion: number;
@@ -239,6 +239,18 @@ describe('McpOAuthCredentialsStore (SQLite)', () => {
       await expect(store.init()).resolves.toBeUndefined();
     });
 
+    it('rejects an insert with a null token_endpoint at the DB level', async () => {
+      // token_endpoint is NOT NULL: the refresh grant has nowhere to go without it.
+      await expect(
+        sequelize.query(
+          'INSERT INTO ai_mcp_oauth_credentials ' +
+            '(user_id, mcp_server_id, refresh_token_enc, enc_key_version, created_at, updated_at) ' +
+            "VALUES (7, 'mcp-server-1', :blob, 1, :now, :now)",
+          { replacements: { blob: Buffer.from('no-endpoint'), now: new Date() } },
+        ),
+      ).rejects.toThrow();
+    });
+
     it('enforces the UNIQUE (user_id, mcp_server_id) constraint at the DB level', async () => {
       // Direct insert bypassing upsert proves the constraint exists in the schema, not just app logic.
       await store.upsert(makeCredential());
@@ -246,9 +258,16 @@ describe('McpOAuthCredentialsStore (SQLite)', () => {
       await expect(
         sequelize.query(
           'INSERT INTO ai_mcp_oauth_credentials ' +
-            '(user_id, mcp_server_id, refresh_token_enc, enc_key_version, created_at, updated_at) ' +
-            "VALUES (42, 'mcp-server-1', :blob, 1, :now, :now)",
-          { replacements: { blob: Buffer.from('dup'), now: new Date() } },
+            '(user_id, mcp_server_id, refresh_token_enc, token_endpoint, enc_key_version, ' +
+            'created_at, updated_at) ' +
+            "VALUES (42, 'mcp-server-1', :blob, :tokenEndpoint, 1, :now, :now)",
+          {
+            replacements: {
+              blob: Buffer.from('dup'),
+              tokenEndpoint: 'https://auth.example.com/token',
+              now: new Date(),
+            },
+          },
         ),
       ).rejects.toThrow();
     });

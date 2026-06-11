@@ -15,7 +15,7 @@ export interface McpOAuthCredentialInput {
   clientId?: string | null;
   clientSecretEnc?: Buffer | null;
   clientSecretExpiresAt?: Date | null;
-  tokenEndpoint?: string | null;
+  tokenEndpoint: string;
   tokenEndpointAuthMethod?: string | null;
   scopes?: string | null;
   encKeyVersion: number;
@@ -37,7 +37,7 @@ interface CredentialRow {
   client_id: string | null;
   client_secret_enc: Buffer | null;
   client_secret_expires_at: string | Date | null;
-  token_endpoint: string | null;
+  token_endpoint: string;
   token_endpoint_auth_method: string | null;
   scopes: string | null;
   enc_key_version: number;
@@ -82,7 +82,7 @@ export default class McpOAuthCredentialsStore {
               },
               tokenEndpoint: {
                 type: DataTypes.STRING(2048),
-                allowNull: true,
+                allowNull: false,
                 field: 'token_endpoint',
               },
               tokenEndpointAuthMethod: {
@@ -208,7 +208,7 @@ export default class McpOAuthCredentialsStore {
       clientSecretEnc: row.client_secret_enc ?? null,
       clientSecretExpiresAt:
         row.client_secret_expires_at == null ? null : new Date(row.client_secret_expires_at),
-      tokenEndpoint: row.token_endpoint ?? null,
+      tokenEndpoint: row.token_endpoint,
       tokenEndpointAuthMethod: row.token_endpoint_auth_method ?? null,
       scopes: row.scopes ?? null,
       encKeyVersion: Number(row.enc_key_version),

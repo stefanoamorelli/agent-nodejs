@@ -312,8 +312,8 @@ export class ConfigurationError extends Error {
   }
 }
 
-// Boundary error — the deposit endpoint translates it into a typed HTTP response so the frontend
-// can tell an operator to provision the key, rather than treating it as a generic / re-consent failure.
+// Boundary error — the deposit endpoint maps it to a typed HTTP response so the frontend can tell
+// an operator to provision the key, not a generic or re-consent failure.
 export class ExecutorEncryptionKeyMissingError extends Error {
   readonly code = 'executor_encryption_key_missing';
 

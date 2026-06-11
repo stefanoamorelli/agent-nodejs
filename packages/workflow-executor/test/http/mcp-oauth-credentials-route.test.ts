@@ -305,6 +305,21 @@ describe('POST /mcp-oauth-credentials', () => {
       expect(store.upsert).not.toHaveBeenCalled();
     });
 
+    it('returns 400 when tokenEndpoint is missing', async () => {
+      const store = createMockStore();
+      const server = createServer({ mcpOAuthCredentialsStore: store });
+      const token = signToken({ id: 1 });
+      const { tokenEndpoint, ...noEndpoint } = validBody;
+
+      const response = await request(server.callback)
+        .post('/mcp-oauth-credentials')
+        .set('Authorization', `Bearer ${token}`)
+        .send(noEndpoint);
+
+      expect(response.status).toBe(400);
+      expect(store.upsert).not.toHaveBeenCalled();
+    });
+
     it('returns 400 when a field has the wrong type', async () => {
       const store = createMockStore();
       const server = createServer({ mcpOAuthCredentialsStore: store });

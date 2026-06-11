@@ -12,7 +12,10 @@ import http from 'http';
 import Koa from 'koa';
 import koaJwt from 'koa-jwt';
 
-import { depositCredentialsBodySchema } from './mcp-oauth-credentials-validators';
+import {
+  buildMcpOAuthCredentialInput,
+  depositCredentialsBodySchema,
+} from './mcp-oauth-credentials';
 import serializeStepForWire from './step-serializer';
 import ConsoleLogger from '../adapters/console-logger';
 import {
@@ -106,8 +109,7 @@ export default class ExecutorHttpServer {
 
     // Registered only when both dependencies are wired (a real executor with a database) — keeps
     // the OAuth deposit surface absent (and dormant) on in-memory / OAuth-less deployments.
-    const credentialsStore = this.options.mcpOAuthCredentialsStore;
-    const { credentialEncryption } = this.options;
+    const { mcpOAuthCredentialsStore: credentialsStore, credentialEncryption } = this.options;
 
     if (credentialsStore && credentialEncryption) {
       router.post('/mcp-oauth-credentials', ctx =>
@@ -193,14 +195,8 @@ export default class ExecutorHttpServer {
 
   private async handleTrigger(ctx: Koa.Context): Promise<void> {
     const { runId } = ctx.params;
-    const bearerUserId = this.getBearerUserId(ctx);
-
-    if (bearerUserId === null) {
-      ctx.status = 400;
-      ctx.body = { error: 'Missing or invalid user id in token' };
-
-      return;
-    }
+    const bearerUserId = this.requireBearerUserId(ctx);
+    if (bearerUserId === null) return;
 
     const pendingData = (ctx.request.body as { pendingData?: unknown })?.pendingData;
 
@@ -252,11 +248,22 @@ export default class ExecutorHttpServer {
     ctx.body = { triggered: true };
   }
 
-  private getBearerUserId(ctx: Koa.Context): number | null {
+  // Resolves the authenticated user id from the validated JWT. Writes a 400 and returns null when
+  // the token carries no usable id, so the three deposit/trigger handlers share one guard rather
+  // than repeating it. A Forest user id is always a positive integer — 0, negatives, and non-numeric
+  // ids are rejected here rather than reaching the store.
+  private requireBearerUserId(ctx: Koa.Context): number | null {
     const rawId = (ctx.state.user as { id?: unknown })?.id;
     const userId = typeof rawId === 'number' ? rawId : Number(rawId);
 
-    return Number.isFinite(userId) ? userId : null;
+    if (!Number.isInteger(userId) || userId <= 0) {
+      ctx.status = 400;
+      ctx.body = { error: 'Missing or invalid user id in token' };
+
+      return null;
+    }
+
+    return userId;
   }
 
   private async handleDepositCredentials(
@@ -264,14 +271,8 @@ export default class ExecutorHttpServer {
     store: McpOAuthCredentialsStore,
     encryption: CredentialEncryption,
   ): Promise<void> {
-    const userId = this.getBearerUserId(ctx);
-
-    if (userId === null) {
-      ctx.status = 400;
-      ctx.body = { error: 'Missing or invalid user id in token' };
-
-      return;
-    }
+    const userId = this.requireBearerUserId(ctx);
+    if (userId === null) return;
 
     const parsed = depositCredentialsBodySchema.safeParse(ctx.request.body ?? {});
 
@@ -285,26 +286,8 @@ export default class ExecutorHttpServer {
       return;
     }
 
-    const body = parsed.data;
-
     try {
-      const refreshToken = encryption.encrypt(body.refreshToken);
-      const clientSecret = body.clientSecret ? encryption.encrypt(body.clientSecret) : null;
-
-      await store.upsert({
-        userId,
-        mcpServerId: body.mcpServerId,
-        refreshTokenEnc: refreshToken.ciphertext,
-        clientId: body.clientId ?? null,
-        clientSecretEnc: clientSecret?.ciphertext ?? null,
-        clientSecretExpiresAt: body.clientSecretExpiresAt
-          ? new Date(body.clientSecretExpiresAt)
-          : null,
-        tokenEndpoint: body.tokenEndpoint ?? null,
-        tokenEndpointAuthMethod: body.tokenEndpointAuthMethod ?? null,
-        scopes: body.scopes ?? null,
-        encKeyVersion: refreshToken.encKeyVersion,
-      });
+      await store.upsert(buildMcpOAuthCredentialInput({ body: parsed.data, userId, encryption }));
     } catch (err) {
       if (err instanceof ExecutorEncryptionKeyMissingError) {
         ctx.status = 503;
@@ -324,14 +307,8 @@ export default class ExecutorHttpServer {
     ctx: Koa.Context,
     store: McpOAuthCredentialsStore,
   ): Promise<void> {
-    const userId = this.getBearerUserId(ctx);
-
-    if (userId === null) {
-      ctx.status = 400;
-      ctx.body = { error: 'Missing or invalid user id in token' };
-
-      return;
-    }
+    const userId = this.requireBearerUserId(ctx);
+    if (userId === null) return;
 
     await store.delete(userId, ctx.params.mcpServerId);
     ctx.status = 204;
