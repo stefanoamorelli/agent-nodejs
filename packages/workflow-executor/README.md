@@ -26,6 +26,7 @@ npm install -g @forestadmin/workflow-executor
 | `FOREST_SERVER_URL` | — | `https://api.forestadmin.com` | Orchestrator URL |
 | `POLLING_INTERVAL_MS` | — | `5000` | Poll cadence for pending steps |
 | `STOP_TIMEOUT_MS` | — | `30000` | Graceful shutdown deadline |
+| `FOREST_EXECUTOR_ENCRYPTION_KEY` | —† | — | At-rest key for OAuth MCP credentials (HKDF-derived, AES-256-GCM). Generate with `openssl rand -hex 32`; set the **same** value across all executor instances. (†Read lazily — required only once OAuth-protected MCP servers are used.) |
 
 Optional AI configuration (all-or-nothing — falls back to server AI if any is missing):
 
